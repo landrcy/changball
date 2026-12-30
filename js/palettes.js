@@ -99,7 +99,7 @@ export const BALL_TYPES = {
 
 export const UPGRADE_POOL = [
   { id: 'ball_bomb',       kind: 'ball', ballId: 'bomb',      icon: '💣', name: 'Bomb Ball',       tag: 'CUSTOM BALL', color: '#ff4d4d', desc: 'Every 3rd bumper hit explodes with a comic BOOM! hitting nearby bumpers.' },
-  { id: 'ball_splitter',   kind: 'ball', ballId: 'splitter',  icon: '✨', name: 'Splitter Ball',   tag: 'CUSTOM BALL', color: '#22d3ee', desc: 'Every 5 bumper hits splits out a bonus Multiball onto the table!' },
+  { id: 'ball_splitter',   kind: 'ball', ballId: 'splitter',  icon: '✨', name: 'Splitter Ball',   tag: 'CUSTOM BALL', color: '#22d3ee', desc: 'Every 7 bumper hits splits out a bonus Multiball onto the table!' },
   { id: 'ball_lightning',  kind: 'ball', ballId: 'lightning', icon: '⚡', name: 'Lightning Ball',  tag: 'CUSTOM BALL', color: '#facc15', desc: 'Every bumper bounce arcs comic ZAP! bolts to 2 nearby bumpers.' },
   { id: 'ball_giant',      kind: 'ball', ballId: 'giant',     icon: '🌟', name: 'Giant Gold Ball', tag: 'CUSTOM BALL', color: '#f97316', desc: 'Heavy glossy gold ball — 2× bumper points & mega starbursts.' },
   { id: 'ball_magnet',     kind: 'ball', ballId: 'magnet',    icon: '🧲', name: 'Magnet Save Ball',tag: 'CUSTOM BALL', color: '#c084fc', desc: 'Curves toward bumpers & saves itself from draining once per ball.' },

@@ -5,7 +5,7 @@ import { ComicFX } from './fx.js';
 
 const BEST_KEY = 'changball-best-v1';
 
-// Table constants (main playfield x: -6.6..5.4, center CX = -0.6; shooter lane x: 5.4..6.6)
+// Table geometry (main playfield x: -6.6..5.4, center CX = -0.6; shooter lane x: 5.4..6.6)
 const LEFT_X = -6.6;
 const DIVIDER_X = 5.4;
 const RIGHT_X = 6.6;
@@ -16,7 +16,7 @@ const FLIP_Z = 8.95;
 const LEFT_PIVOT = { x: -3.35, z: FLIP_Z };
 const RIGHT_PIVOT = { x: 2.15, z: FLIP_Z };
 
-// Sleek 3D Elevated Ramp curve — terminates cleanly at z = 2.6 (well above right slingshot!)
+// Sleek 3D Elevated Ramp curve — terminates cleanly at z = 2.5 (zero overlap with slingshots!)
 const RAMP_PTS = [
   new THREE.Vector3(-4.85, 0.45, -0.3),
   new THREE.Vector3(-5.45, 1.55, -4.4),
@@ -28,11 +28,11 @@ const RAMP_PTS = [
 ];
 const RAMP_CURVE = new THREE.CatmullRomCurve3(RAMP_PTS);
 
-// Bright, punchy 3-band comic cel-shading gradient (no muddy dark shadow bands!)
+// Bright 3-step comic cel-shading gradient
 function makeToonGradient() {
   const data = new Uint8Array([
-    192, 192, 192, 255,
-    236, 236, 236, 255,
+    190, 190, 190, 255,
+    235, 235, 235, 255,
     255, 255, 255, 255,
   ]);
   const tex = new THREE.DataTexture(data, 3, 1, THREE.RGBAFormat);
@@ -43,15 +43,52 @@ function makeToonGradient() {
 }
 
 const TOON_GRAD = makeToonGradient();
-const INK_MAT = new THREE.MeshBasicMaterial({ color: 0x121118, side: THREE.BackSide });
+
+// Shared time uniform for 8-FPS Spider-Verse Comic Line Boiling!
+const BOIL_TIME = { value: 0 };
+
+function createBoilingOutlineMat(thickness = 0.065, boilAmp = 0.018) {
+  return new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    uniforms: {
+      uTime: BOIL_TIME,
+      uThickness: { value: thickness },
+      uBoil: { value: boilAmp },
+      uColor: { value: new THREE.Color(0x121118) },
+    },
+    vertexShader: `
+      uniform float uTime;
+      uniform float uThickness;
+      uniform float uBoil;
+      void main() {
+        float stepT = floor(uTime * 8.0);
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        float w1 = sin(wp.x * 5.7 + wp.z * 4.3 + stepT * 7.1);
+        float w2 = cos(wp.y * 6.3 - wp.x * 3.9 + stepT * 11.3);
+        float thick = max(0.015, uThickness + (w1 * 0.6 + w2 * 0.4) * uBoil);
+        vec3 displaced = position + normalize(normal) * thick;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(displaced, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uColor;
+      void main() {
+        gl_FragColor = vec4(uColor, 1.0);
+      }
+    `,
+  });
+}
+
+const INK_STD = createBoilingOutlineMat(0.068, 0.02);
+const INK_THIN = createBoilingOutlineMat(0.045, 0.014);
+const INK_BOLD = createBoilingOutlineMat(0.09, 0.024);
 
 function comicMat(color, opts = {}) {
   return new THREE.MeshToonMaterial({ color, gradientMap: TOON_GRAD, ...opts });
 }
 
-function addOutline(mesh, sx = 1.07, sy = 1.07, sz = 1.07) {
-  const out = new THREE.Mesh(mesh.geometry, INK_MAT);
-  out.scale.set(sx, sy, sz);
+function addBoilOutline(mesh, mat = INK_STD) {
+  const out = new THREE.Mesh(mesh.geometry, mat);
   mesh.add(out);
   return out;
 }
@@ -71,25 +108,25 @@ export class ChangballGame {
     this.sfx = new SoundEngine();
     this.fx = new ComicFX(dom.fxCanvas);
 
-    // Three.js renderer with crisp sRGB comic output
+    // Three.js renderer with crisp hard-edged comic shadows (BasicShadowMap matches cel shading!)
     this.renderer = new THREE.WebGLRenderer({ canvas: dom.glCanvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.BasicShadowMap;
 
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(40, 1, 0.5, 130);
 
-    // Crisp Comic-Book Studio Lighting Rig (bright key + sky/ground fill + rim highlight)
-    const hemi = new THREE.HemisphereLight(0xfffdf5, 0xcbd5e1, 0.95);
+    // Crisp Comic Studio Lighting Rig
+    const hemi = new THREE.HemisphereLight(0xfffdf5, 0xcbd5e1, 0.96);
     this.scene.add(hemi);
 
     const key = new THREE.DirectionalLight(0xfffaf0, 1.15);
     key.position.set(6, 28, 9);
     key.castShadow = true;
     key.shadow.mapSize.set(1024, 1024);
-    key.shadow.bias = -0.0012;
+    key.shadow.bias = -0.0015;
     key.shadow.camera.left = -11;
     key.shadow.camera.right = 11;
     key.shadow.camera.top = 15;
@@ -103,8 +140,8 @@ export class ChangballGame {
     this.tableGroup = new THREE.Group();
     this.scene.add(this.tableGroup);
 
-    // Game state
-    this.state = 'title'; // 'title' | 'playing' | 'draft' | 'gameover'
+    // Game state — NO TITLE SCREEN! Starts immediately playable!
+    this.state = 'playing'; // 'playing' | 'draft' | 'gameover'
     this.score = 0;
     this.best = Number(localStorage.getItem(BEST_KEY) || 0) || 0;
     this.level = 1;
@@ -114,9 +151,11 @@ export class ChangballGame {
     this.combo = 1;
     this.comboTimer = 0;
     this.ballSaveTimer = 0;
+    this.ballSaveUsed = false;
+    this.rampCooldown = 0;
+    this.spinnerCooldown = 0;
     this.shake = 0;
     this.hitStop = 0;
-    this.attractTimer = 0;
     this.activeBallType = 'classic';
     this.mods = {
       bumperMult: 1,
@@ -130,47 +169,40 @@ export class ChangballGame {
     };
     this.ownedUpgrades = [];
 
-    // Input state
     this.leftDown = false;
     this.rightDown = false;
     this.plungerHold = false;
     this.plungerCharge = 0;
 
-    // Flipper kinematics
     this.flippers = {
       left:  { pivot: LEFT_PIVOT,  angle: 0.44,  angVel: 0, rest: 0.44,  active: -0.52, dir: 1 },
       right: { pivot: RIGHT_PIVOT, angle: Math.PI - 0.44, angVel: 0, rest: Math.PI - 0.44, active: Math.PI + 0.52, dir: -1 },
     };
 
-    // Spinner & Kickout state
     this.spinner = { x: 3.9, z: -2.0, angle: 0, vel: 0, tickAccum: 0 };
     this.kickout = { x: 2.2, z: -7.2, r: 0.72, cooldown: 0 };
 
-    // Static collision walls — ZERO V-trap pinch pockets!
-    // Guide funnels start at z = 6.2 (well below slingshots at z = 3.4..5.4) so balls roll cleanly onto flippers!
+    // Soft-lock-free walls: wide 1.6-unit open inlanes behind slingshots, funnels begin cleanly at z = 6.2
     this.walls = [
       { ax: LEFT_X,    az: 6.2, bx: LEFT_PIVOT.x,  bz: FLIP_Z, rest: 0.55 },
       { ax: DIVIDER_X, az: 6.2, bx: RIGHT_PIVOT.x, bz: FLIP_Z, rest: 0.55 },
-      // Slingshot non-kicking back & bottom edges (leaves wide 1.6-unit open inlanes!)
       { ax: -5.0, az: 3.5, bx: -5.0, bz: 5.2, rest: 0.65 },
       { ax: -5.0, az: 5.2, bx: -3.65, bz: 5.8, rest: 0.65 },
       { ax:  3.8, az: 3.5, bx:  3.8, bz: 5.2, rest: 0.65 },
       { ax:  3.8, az: 5.2, bx:  2.45, bz: 5.8, rest: 0.65 },
     ];
 
-    // Active kicking slingshot inner faces
     this.slings = [
-      { ax: -5.0, az: 3.5, bx: -3.65, bz: 5.8, nx: 0.86, nz: -0.51, flash: 0, mesh: null },
-      { ax:  3.8, az: 3.5, bx:  2.45, bz: 5.8, nx: -0.86, nz: -0.51, flash: 0, mesh: null },
+      { ax: -5.0, az: 3.5, bx: -3.65, bz: 5.8, nx: 0.86, nz: -0.51, flash: 0, cd: 0, mesh: null, group: null },
+      { ax:  3.8, az: 3.5, bx:  2.45, bz: 5.8, nx: -0.86, nz: -0.51, flash: 0, cd: 0, mesh: null, group: null },
     ];
 
-    // 5 Pop Bumpers
     this.bumpers = [
-      { x: -2.2, z: -5.1, r: 0.92, pop: 0, pts: 150, mesh: null, capMesh: null, skirtMat: null },
-      { x:  1.0, z: -5.1, r: 0.92, pop: 0, pts: 150, mesh: null, capMesh: null, skirtMat: null },
-      { x: -0.6, z: -2.6, r: 0.95, pop: 0, pts: 200, mesh: null, capMesh: null, skirtMat: null },
-      { x: -3.5, z: -1.1, r: 0.78, pop: 0, pts: 180, mesh: null, capMesh: null, skirtMat: null },
-      { x:  2.3, z: -1.1, r: 0.78, pop: 0, pts: 180, mesh: null, capMesh: null, skirtMat: null },
+      { x: -2.2, z: -5.1, r: 0.92, pop: 0, pts: 150, mesh: null, sideMat: null, topMat: null, skirtMat: null },
+      { x:  1.0, z: -5.1, r: 0.92, pop: 0, pts: 150, mesh: null, sideMat: null, topMat: null, skirtMat: null },
+      { x: -0.6, z: -2.6, r: 0.95, pop: 0, pts: 200, mesh: null, sideMat: null, topMat: null, skirtMat: null },
+      { x: -3.5, z: -1.1, r: 0.78, pop: 0, pts: 180, mesh: null, sideMat: null, topMat: null, skirtMat: null },
+      { x:  2.3, z: -1.1, r: 0.78, pop: 0, pts: 180, mesh: null, sideMat: null, topMat: null, skirtMat: null },
     ];
 
     this.balls = [];
@@ -181,8 +213,8 @@ export class ChangballGame {
     this.applyPalette(0);
     this._bindEvents();
     this.resize();
+    this.spawnBallInLane();
     this._updateHUD();
-    this.dom.titleBest.textContent = this.best > 0 ? `BEST ${this.best.toLocaleString()}` : 'NEW RUN';
 
     this._lastTime = performance.now();
     this._loop = this._loop.bind(this);
@@ -192,23 +224,23 @@ export class ChangballGame {
   _buildTable() {
     const pal = PALETTES[0];
 
-    // 1. Chunky Comic Cabinet Frame with Trim Strip
+    // 1. Cabinet Frame with boiling comic ink outline
     const cabMat = comicMat(pal.cabinet);
     this.paletteMats.cabinet = cabMat;
     const cab = new THREE.Mesh(new THREE.BoxGeometry(14.8, 1.8, 25.4), cabMat);
     cab.position.set(0, -0.95, -0.3);
     cab.receiveShadow = true;
-    addOutline(cab, 1.02, 1.04, 1.015);
+    addBoilOutline(cab, INK_BOLD);
     this.tableGroup.add(cab);
 
     const trimMat = comicMat(pal.cabinetTrim);
     this.paletteMats.cabinetTrim = trimMat;
     const trim = new THREE.Mesh(new THREE.BoxGeometry(15.1, 0.24, 25.7), trimMat);
     trim.position.set(0, -0.18, -0.3);
-    addOutline(trim, 1.015, 1.2, 1.01);
+    addBoilOutline(trim, INK_THIN);
     this.tableGroup.add(trim);
 
-    // 2. Shadow-Receiving Comic Halftone Playfield Floor!
+    // 2. Shadow-Receiving Comic Halftone Playfield Floor
     const pfTex = new THREE.CanvasTexture(createPlayfieldTexture(pal));
     pfTex.colorSpace = THREE.SRGBColorSpace;
     this.boardMat = new THREE.MeshLambertMaterial({ map: pfTex });
@@ -218,7 +250,7 @@ export class ChangballGame {
     floor.receiveShadow = true;
     this.tableGroup.add(floor);
 
-    // 3. Outer Rails + Semicircular Top Arch + Shooter Divider
+    // 3. Outer Rails + Semicircular Top Arch + Shooter Divider (normal-extruded boiling outlines!)
     const railMat = comicMat(pal.rail);
     this.paletteMats.rail = railMat;
 
@@ -228,7 +260,7 @@ export class ChangballGame {
       m.rotation.y = ry;
       m.castShadow = true;
       m.receiveShadow = true;
-      addOutline(m, 1.08, 1.08, 1.025);
+      addBoilOutline(m, INK_STD);
       this.tableGroup.add(m);
       return m;
     };
@@ -237,20 +269,20 @@ export class ChangballGame {
     addRailBox(0.46, 0.96, 17.5, RIGHT_X + 0.23, 3.2);
     addRailBox(0.32, 0.88, 16.8, DIVIDER_X, 3.1);
 
-    // Glowing Chase-Light LEDs embedded along the left & right rails!
+    // Glowing Chase-Light LEDs along both rails
     for (let i = 0; i < 8; i++) {
       const lz = 6.5 - i * 1.6;
       for (const lx of [LEFT_X - 0.23, RIGHT_X + 0.23]) {
         const mat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
         const led = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.12, 10), mat);
         led.position.set(lx, 1.0, lz);
-        addOutline(led, 1.25, 1.2, 1.25);
+        addBoilOutline(led, INK_THIN);
         this.tableGroup.add(led);
         this.chaseLights.push({ mat, idx: i });
       }
     }
 
-    // Top Arch Tube
+    // Top Arch Tube with normal-extruded boiling outline
     const archPts = [];
     for (let i = 0; i <= 26; i++) {
       const a = Math.PI + (i / 26) * Math.PI;
@@ -258,25 +290,25 @@ export class ChangballGame {
     }
     const archCurve = new THREE.CatmullRomCurve3(archPts);
     const archMesh = new THREE.Mesh(new THREE.TubeGeometry(archCurve, 36, 0.36, 10, false), railMat);
-    const archOut = new THREE.Mesh(new THREE.TubeGeometry(archCurve, 36, 0.44, 10, false), INK_MAT);
     archMesh.castShadow = true;
-    this.tableGroup.add(archMesh, archOut);
+    addBoilOutline(archMesh, INK_BOLD);
+    this.tableGroup.add(archMesh);
 
-    // Guide Funnel Rails (starting cleanly at z = 6.2 below slingshots!)
+    // Guide Funnel Rails
     const addSegmentRail = (ax, az, bx, bz, mat = railMat, r = 0.2) => {
       const len = Math.hypot(bx - ax, bz - az);
       const m = new THREE.Mesh(new THREE.BoxGeometry(r * 2, 0.74, len), mat);
       m.position.set((ax + bx) / 2, 0.37, (az + bz) / 2);
       m.rotation.y = Math.atan2(bx - ax, bz - az);
       m.castShadow = true;
-      addOutline(m, 1.14, 1.1, 1.03);
+      addBoilOutline(m, INK_STD);
       this.tableGroup.add(m);
       return m;
     };
     addSegmentRail(LEFT_X, 6.2, LEFT_PIVOT.x, FLIP_Z);
     addSegmentRail(DIVIDER_X, 6.2, RIGHT_PIVOT.x, FLIP_Z);
 
-    // 4. Chunky Properly-Centered Comic Slingshots (zero outline spikes!)
+    // 4. Chunky Comic Slingshots (normal-extruded boiling outlines + 3 glossy posts!)
     const slingMat = comicMat(pal.sling);
     this.paletteMats.sling = slingMat;
     const buildSling = (pts, idx) => {
@@ -293,20 +325,18 @@ export class ChangballGame {
 
       const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.72, bevelEnabled: true, bevelThickness: 0.08, bevelSize: 0.08, bevelSegments: 2 });
       geo.rotateX(-Math.PI / 2);
-      const mat = slingMat.clone();
-      const body = new THREE.Mesh(geo, mat);
+      const body = new THREE.Mesh(geo, slingMat.clone());
       body.position.y = 0.04;
       body.castShadow = true;
-      addOutline(body, 1.06, 1.08, 1.06);
+      addBoilOutline(body, INK_STD);
       grp.add(body);
 
-      // 3 Glossy Rubber Corner Posts
       const postMat = comicMat(0xffffff);
       for (const p of pts) {
         const post = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.2, 0.94, 12), postMat);
         post.position.set(p[0] - cx, 0.47, p[1] - cz);
         post.castShadow = true;
-        addOutline(post, 1.18, 1.06, 1.18);
+        addBoilOutline(post, INK_THIN);
         grp.add(post);
       }
 
@@ -317,21 +347,20 @@ export class ChangballGame {
     buildSling([[-5.0, 3.5], [-5.0, 5.2], [-3.65, 5.8]], 0);
     buildSling([[ 3.8, 3.5], [ 3.8, 5.2], [ 2.45, 5.8]], 1);
 
-    // 5. Five Star-Cap Pop Bumpers with Contact Shadows & Glowing Skirts
+    // 5. Five Star-Cap Pop Bumpers with Contact Shadows & Boiling Outlines
     this.bumpers.forEach((b, idx) => {
       const grp = new THREE.Group();
       grp.position.set(b.x, 0, b.z);
 
-      // Crisp dark comic contact shadow disc
-      const shad = new THREE.Mesh(new THREE.CircleGeometry(b.r * 1.12, 20), new THREE.MeshBasicMaterial({ color: 0x121118, transparent: true, opacity: 0.24 }));
+      const shad = new THREE.Mesh(new THREE.CircleGeometry(b.r * 1.14, 20), new THREE.MeshBasicMaterial({ color: 0x121118, transparent: true, opacity: 0.28 }));
       shad.rotation.x = -Math.PI / 2;
-      shad.position.set(0.12, 0.02, 0.16);
+      shad.position.set(0.14, 0.02, 0.18);
       grp.add(shad);
 
       const skirtMat = new THREE.MeshBasicMaterial({ color: pal.bumpers[idx % pal.bumpers.length] });
       const skirt = new THREE.Mesh(new THREE.CylinderGeometry(b.r * 0.72, b.r * 0.86, 0.48, 18), skirtMat);
       skirt.position.y = 0.24;
-      addOutline(skirt, 1.1, 1.06, 1.1);
+      addBoilOutline(skirt, INK_STD);
       grp.add(skirt);
 
       const capTex = new THREE.CanvasTexture(createBumperCapTexture(pal.bumpers[idx % pal.bumpers.length]));
@@ -341,11 +370,10 @@ export class ChangballGame {
       const cap = new THREE.Mesh(new THREE.CylinderGeometry(b.r * 0.98, b.r * 1.06, 0.42, 20), [sideMat, topMat, sideMat]);
       cap.position.y = 0.68;
       cap.castShadow = true;
-      addOutline(cap, 1.07, 1.12, 1.07);
+      addBoilOutline(cap, INK_BOLD);
       grp.add(cap);
 
       b.mesh = grp;
-      b.capMesh = cap;
       b.sideMat = sideMat;
       b.topMat = topMat;
       b.skirtMat = skirtMat;
@@ -364,7 +392,6 @@ export class ChangballGame {
     rampDeck.castShadow = true;
     this.tableGroup.add(rampDeck);
 
-    // Twin elevated chrome/comic wireform guide rails along the ramp
     const leftRailPts = [], rightRailPts = [];
     for (let i = 0; i <= 40; i++) {
       const t = i / 40;
@@ -379,17 +406,17 @@ export class ChangballGame {
     [leftRailPts, rightRailPts].forEach((pts) => {
       const curve = new THREE.CatmullRomCurve3(pts);
       const rail = new THREE.Mesh(new THREE.TubeGeometry(curve, 44, 0.085, 6, false), rampRailMat);
-      const railOut = new THREE.Mesh(new THREE.TubeGeometry(curve, 44, 0.13, 6, false), INK_MAT);
-      this.tableGroup.add(rail, railOut);
+      addBoilOutline(rail, INK_THIN);
+      this.tableGroup.add(rail);
     });
 
-    // 3D Support Pillars anchoring the ramp to the board
+    // 3D Support Pillars
     const pillarMat = comicMat(0xe2e8f0);
     [0.2, 0.42, 0.65, 0.85].forEach((t) => {
       const pt = RAMP_CURVE.getPoint(t);
       const pil = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, pt.y, 8), pillarMat);
       pil.position.set(pt.x, pt.y / 2, pt.z);
-      addOutline(pil, 1.25, 1.02, 1.25);
+      addBoilOutline(pil, INK_THIN);
       this.tableGroup.add(pil);
     });
 
@@ -398,11 +425,11 @@ export class ChangballGame {
       const p = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.19, 1.15, 10), rampRailMat);
       p.position.set(px, 0.58, -0.2);
       p.castShadow = true;
-      addOutline(p, 1.16, 1.06, 1.16);
+      addBoilOutline(p, INK_THIN);
       this.tableGroup.add(p);
     });
 
-    // 7. Comic Spinner Gate (right orbit)
+    // 7. Comic Spinner Gate
     const spinMat = comicMat(pal.spinner);
     this.paletteMats.spinner = spinMat;
     const spinFrame = new THREE.Group();
@@ -410,7 +437,7 @@ export class ChangballGame {
     [-0.76, 0.76].forEach((dx) => {
       const post = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, 1.45, 10), comicMat(0xffffff));
       post.position.set(dx, 0.72, 0);
-      addOutline(post, 1.2, 1.04, 1.2);
+      addBoilOutline(post, INK_THIN);
       spinFrame.add(post);
     });
     const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 1.56, 8), comicMat(0x121118));
@@ -421,7 +448,7 @@ export class ChangballGame {
     this.spinnerBlade = new THREE.Mesh(new THREE.BoxGeometry(1.22, 0.74, 0.12), spinMat);
     this.spinnerBlade.position.y = 1.22;
     this.spinnerBlade.castShadow = true;
-    addOutline(this.spinnerBlade, 1.06, 1.08, 1.5);
+    addBoilOutline(this.spinnerBlade, INK_THIN);
     spinFrame.add(this.spinnerBlade);
     this.tableGroup.add(spinFrame);
 
@@ -432,7 +459,7 @@ export class ChangballGame {
     holeGrp.position.set(this.kickout.x, 0.05, this.kickout.z);
     const holeRim = new THREE.Mesh(new THREE.TorusGeometry(this.kickout.r, 0.17, 10, 22), holeMat);
     holeRim.rotation.x = Math.PI / 2;
-    addOutline(holeRim, 1.08, 1.08, 1.15);
+    addBoilOutline(holeRim, INK_THIN);
     holeGrp.add(holeRim);
     const holePit = new THREE.Mesh(new THREE.CylinderGeometry(this.kickout.r * 0.9, this.kickout.r * 0.9, 0.08, 18), new THREE.MeshBasicMaterial({ color: 0x0b0a10 }));
     holeGrp.add(holePit);
@@ -443,11 +470,11 @@ export class ChangballGame {
     this.holeStar = innerStar;
     this.tableGroup.add(holeGrp);
 
-    // 9. Ball Save Indicator Light between flippers
+    // 9. Ball Save Indicator Light
     this.saveLightMat = new THREE.MeshBasicMaterial({ color: 0x22c55e });
     this.saveLight = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.46, 0.09, 18), this.saveLightMat);
     this.saveLight.position.set(-0.6, 0.05, 10.15);
-    addOutline(this.saveLight, 1.16, 1.2, 1.16);
+    addBoilOutline(this.saveLight, INK_THIN);
     this.tableGroup.add(this.saveLight);
 
     // 10. Two Chunky 3D Flippers
@@ -462,7 +489,7 @@ export class ChangballGame {
       const body = new THREE.Mesh(new THREE.BoxGeometry(2.25, 0.62, 0.48), flipMat);
       body.position.x = 2.25 / 2;
       body.castShadow = true;
-      addOutline(body, 1.05, 1.12, 1.16);
+      addBoilOutline(body, INK_STD);
       pivotGrp.add(body);
 
       const stripe = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.65, 0.16), new THREE.MeshBasicMaterial({ color: 0xffffff }));
@@ -470,19 +497,19 @@ export class ChangballGame {
       body.add(stripe);
 
       const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.7, 14), comicMat(0xffffff));
-      addOutline(cap, 1.14, 1.08, 1.14);
+      addBoilOutline(cap, INK_THIN);
       pivotGrp.add(cap);
 
       this.flipperMeshes[side] = { group: pivotGrp, body };
       this.tableGroup.add(pivotGrp);
     });
 
-    // 11. 3D Coiled Spring Plunger in Shooter Lane
+    // 11. 3D Coiled Spring Plunger
     this.plungerGroup = new THREE.Group();
     this.plungerGroup.position.set(6.0, 0.38, 10.65);
     const plungerHead = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.36, 14), comicMat(0xff3b5c));
     plungerHead.rotation.x = Math.PI / 2;
-    addOutline(plungerHead, 1.12, 1.12, 1.18);
+    addBoilOutline(plungerHead, INK_THIN);
     this.plungerGroup.add(plungerHead);
 
     this.springCoils = [];
@@ -555,7 +582,6 @@ export class ChangballGame {
       }
     });
 
-    // Touch halves for flippers
     const activeTouches = new Map();
     const syncTouches = () => {
       let l = false, r = false;
@@ -572,7 +598,7 @@ export class ChangballGame {
     const stage = this.dom.stage;
     stage.addEventListener('pointerdown', (e) => {
       if (this.state !== 'playing') return;
-      if (e.target.closest('button')) return;
+      if (e.target.closest('button') || e.target.closest('a')) return;
       this.sfx.unlock();
       const rect = stage.getBoundingClientRect();
       const side = (e.clientX - rect.left) < rect.width / 2 ? 'left' : 'right';
@@ -585,7 +611,6 @@ export class ChangballGame {
     window.addEventListener('pointerup', endTouch);
     window.addEventListener('pointercancel', endTouch);
 
-    // Launch button
     this.dom.launchBtn.addEventListener('pointerdown', (e) => {
       e.stopPropagation();
       this.sfx.unlock();
@@ -599,11 +624,6 @@ export class ChangballGame {
     this.dom.launchBtn.addEventListener('pointerleave', endLaunch);
     this.dom.launchBtn.addEventListener('pointercancel', endLaunch);
 
-    this.dom.playBtn.addEventListener('click', () => {
-      this.sfx.unlock();
-      this.sfx.click();
-      this.startRun();
-    });
     this.dom.retryBtn.addEventListener('click', () => {
       this.sfx.unlock();
       this.sfx.click();
@@ -622,16 +642,16 @@ export class ChangballGame {
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
 
-    // Fit full 3D cabinet cleanly with breathing room so nothing clips on mobile Safari/Brave!
-    const tableW = 16.4;
-    const tableH = 27.6;
+    // Full-screen tight framing: pinball machine fills ~96% of viewport cleanly!
+    const tableW = 15.2;
+    const tableH = 25.6;
     const vFov = (this.camera.fov * Math.PI) / 180;
     const distH = (tableH / 2) / Math.tan(vFov / 2);
     const distW = (tableW / 2) / (Math.tan(vFov / 2) * this.camera.aspect);
-    const dist = Math.max(distH, distW) * 1.04;
+    const dist = Math.max(distH, distW) * 0.99;
 
-    this.camera.position.set(0, dist * 0.94, dist * 0.34);
-    this.camera.lookAt(0, 0, -0.15);
+    this.camera.position.set(0, dist * 0.95, dist * 0.31);
+    this.camera.lookAt(0, 0, -0.35);
     this.camera.updateProjectionMatrix();
     this.fx.resize();
   }
@@ -646,6 +666,7 @@ export class ChangballGame {
 
   startRun() {
     this._clearBalls();
+    this.fx.clear();
     this.score = 0;
     this.level = 1;
     this.levelStartScore = 0;
@@ -654,6 +675,9 @@ export class ChangballGame {
     this.combo = 1;
     this.comboTimer = 0;
     this.ballSaveTimer = 0;
+    this.ballSaveUsed = false;
+    this.rampCooldown = 0;
+    this.spinnerCooldown = 0;
     this.activeBallType = 'classic';
     this.ownedUpgrades = [];
     this.mods = {
@@ -670,7 +694,6 @@ export class ChangballGame {
     this.applyPalette(0);
 
     this.state = 'playing';
-    this.dom.titleOverlay.hidden = true;
     this.dom.draftOverlay.hidden = true;
     this.dom.overOverlay.hidden = true;
 
@@ -680,8 +703,7 @@ export class ChangballGame {
 
   _clearBalls() {
     for (const b of this.balls) {
-      this.tableGroup.remove(b.mesh);
-      this.tableGroup.remove(b.shadow);
+      this.tableGroup.remove(b.mesh, b.shadow);
     }
     this.balls = [];
   }
@@ -690,12 +712,12 @@ export class ChangballGame {
     const info = BALL_TYPES[typeId] || BALL_TYPES.classic;
     const mesh = new THREE.Mesh(new THREE.SphereGeometry(info.radius, 20, 16), comicMat(info.color));
     mesh.castShadow = true;
-    addOutline(mesh, 1.12, 1.12, 1.12);
+    addBoilOutline(mesh, INK_STD);
     const glint = new THREE.Mesh(new THREE.SphereGeometry(info.radius * 0.3, 8, 8), new THREE.MeshBasicMaterial({ color: 0xffffff }));
     glint.position.set(-info.radius * 0.34, info.radius * 0.56, -info.radius * 0.25);
     mesh.add(glint);
 
-    const shadow = new THREE.Mesh(new THREE.CircleGeometry(info.radius * 0.96, 16), new THREE.MeshBasicMaterial({ color: 0x121118, transparent: true, opacity: 0.32 }));
+    const shadow = new THREE.Mesh(new THREE.CircleGeometry(info.radius * 0.98, 16), new THREE.MeshBasicMaterial({ color: 0x121118, transparent: true, opacity: 0.34 }));
     shadow.rotation.x = -Math.PI / 2;
     shadow.position.y = 0.025;
     return { mesh, shadow };
@@ -705,11 +727,13 @@ export class ChangballGame {
     const info = BALL_TYPES[this.activeBallType] || BALL_TYPES.classic;
     const { mesh, shadow } = this._createBallVisuals(this.activeBallType);
     this.tableGroup.add(mesh, shadow);
+    this.ballSaveUsed = false;
     this.balls.push({
       x: 6.0, y: info.radius, z: 9.6,
       vx: 0, vz: 0,
       r: info.radius,
       type: this.activeBallType,
+      isPrimary: true,
       inLane: true,
       onRamp: false, rampT: 0,
       held: false, holdTimer: 0,
@@ -722,7 +746,7 @@ export class ChangballGame {
   }
 
   spawnBonusBall(x, z, vx, vz) {
-    if (this.balls.length >= 6) return;
+    if (this.balls.length >= 4) return; // Cap at 4 balls — prevents infinite multiball cascade!
     const info = BALL_TYPES[this.activeBallType] || BALL_TYPES.classic;
     const { mesh, shadow } = this._createBallVisuals(this.activeBallType);
     this.tableGroup.add(mesh, shadow);
@@ -731,11 +755,12 @@ export class ChangballGame {
       vx, vz,
       r: info.radius,
       type: this.activeBallType,
+      isPrimary: false,
       inLane: false,
       onRamp: false, rampT: 0,
       held: false, holdTimer: 0,
       bumperHits: 0,
-      magnetSaved: false,
+      magnetSaved: true, // Bonus balls don't chain magnet saves
       stuckTimer: 0, lastX: x, lastZ: z,
       mesh, shadow,
     });
@@ -755,9 +780,9 @@ export class ChangballGame {
     }
     if (launched) {
       this.sfx.plungerLaunch(power);
-      this.ballSaveTimer = 8.0;
+      if (!this.ballSaveUsed) this.ballSaveTimer = 8.0;
       const sc = this.worldToScreen(6.0, 0.5, 9.6);
-      this.fx.burstStars(sc.x, sc.y, 9, ['#facc15', '#ff3b5c', '#ffffff'], 0.9);
+      this.fx.burstStars(sc.x, sc.y, 10, ['#facc15', '#ff3b5c', '#ffffff'], 0.9);
       this._updateLaunchBtn();
     }
   }
@@ -767,7 +792,7 @@ export class ChangballGame {
     this.dom.launchBtn.hidden = !waiting;
   }
 
-  _addScore(basePts, wx, wz, label = null, color = '#facc15', scale = 1) {
+  _addScore(basePts, wx, wz, label = null, color = '#facc15', scale = 1, burst = false) {
     const gained = Math.round(basePts * this.combo);
     this.score += gained;
     if (this.score > this.best) {
@@ -777,13 +802,12 @@ export class ChangballGame {
     this.combo = Math.min(20, this.combo + 1);
     this.comboTimer = this.mods.comboGlue ? 5.2 : 3.4;
 
-    // Pop bounce animation on score HUD
     this.dom.scoreVal.classList.remove('is-pop');
     void this.dom.scoreVal.offsetWidth;
     this.dom.scoreVal.classList.add('is-pop');
 
     const sc = this.worldToScreen(wx, 0.85, wz);
-    this.fx.callout(sc.x, sc.y, label || `+${gained}`, color, scale);
+    this.fx.callout(sc.x, sc.y, label || `+${gained}`, color, scale, burst);
 
     this._updateHUD();
     if (this.score >= this.levelTarget && this.state === 'playing') {
@@ -799,8 +823,9 @@ export class ChangballGame {
     this.sfx.levelUp();
 
     const sc = this.worldToScreen(-0.6, 1.0, 0);
+    this.fx.triggerSpeedLines(0.38, '#facc15');
     this.fx.burstStars(sc.x, sc.y, 28, ['#facc15', '#ff3b5c', '#38bdf8', '#22c55e', '#ffffff'], 1.45);
-    this.fx.callout(sc.x, sc.y, `LEVEL ${this.level + 1}!`, '#fde047', 1.5);
+    this.fx.callout(sc.x, sc.y, `LEVEL ${this.level + 1}!`, '#fde047', 1.45, true);
 
     const ballsPool = UPGRADE_POOL.filter((u) => u.kind === 'ball' && u.ballId !== this.activeBallType);
     const modsPool = UPGRADE_POOL.filter((u) => u.kind === 'mod');
@@ -811,14 +836,14 @@ export class ChangballGame {
       picks.push(rest.splice(Math.floor(Math.random() * rest.length), 1)[0]);
     }
 
-    this.dom.draftTitle.textContent = `LEVEL ${this.level} CLEAR!`;
+    this.dom.draftTitle.textContent = `ISSUE #${this.level} CLEAR!`;
     this.dom.draftCards.innerHTML = '';
     picks.forEach((card, i) => {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'draft-card';
       btn.style.setProperty('--c-accent', card.color);
-      btn.style.animationDelay = `${i * 70}ms`;
+      btn.style.animationDelay = `${i * 65}ms`;
       btn.innerHTML = `
         <span class="draft-icon">${card.icon}</span>
         <span class="draft-body">
@@ -844,7 +869,7 @@ export class ChangballGame {
       for (const b of this.balls) {
         b.type = this.activeBallType;
         b.r = info.radius;
-        b.magnetSaved = false;
+        b.magnetSaved = !b.isPrimary;
         this.tableGroup.remove(b.mesh, b.shadow);
         const vis = this._createBallVisuals(this.activeBallType);
         b.mesh = vis.mesh;
@@ -854,7 +879,7 @@ export class ChangballGame {
       }
     } else if (card.id === 'super_bumpers') {
       this.mods.bumperMult *= 1.6;
-      this.mods.bumperKick = Math.min(1.45, this.mods.bumperKick * 1.12);
+      this.mods.bumperKick = Math.min(1.42, this.mods.bumperKick * 1.12);
     } else if (card.id === 'ramp_overdrive') {
       this.mods.rampMult *= 2;
     } else if (card.id === 'spinner_frenzy') {
@@ -865,7 +890,7 @@ export class ChangballGame {
       this.spawnBonusBall(-2.0, -0.5, 4.5, -10);
       this.spawnBonusBall(1.0, -0.5, -4.5, -10);
     } else if (card.id === 'wide_flippers') {
-      this.mods.flipperScale = Math.min(1.32, this.mods.flipperScale * 1.14);
+      this.mods.flipperScale = Math.min(1.28, this.mods.flipperScale * 1.12);
       this._syncFlipperScale();
     } else if (card.id === 'extra_ball') {
       this.ballsLeft++;
@@ -897,30 +922,24 @@ export class ChangballGame {
 
   _updateHUD() {
     this.dom.scoreVal.textContent = this.score.toLocaleString();
-    this.dom.bestVal.textContent = `BEST ${this.best.toLocaleString()}`;
     this.dom.lvlVal.textContent = `LVL ${this.level}`;
     const pct = Math.max(0, Math.min(100, ((this.score - this.levelStartScore) / Math.max(1, this.levelTarget - this.levelStartScore)) * 100));
     this.dom.lvlBar.style.width = `${pct}%`;
     this.dom.comboVal.textContent = `×${this.combo}`;
     this.dom.comboVal.classList.toggle('is-hot', this.combo >= 4);
     this.dom.ballsVal.textContent = '●'.repeat(Math.max(0, Math.min(6, this.ballsLeft)));
-    const bInfo = BALL_TYPES[this.activeBallType] || BALL_TYPES.classic;
-    this.dom.ballPill.textContent = bInfo.name;
-    this.dom.ballPill.style.borderColor = bInfo.color;
   }
 
   _stepPhysics(dt) {
     const SUBS = 4;
     const h = dt / SUBS;
 
-    // Coiled spring plunger compression
     if (this.plungerHold) this.plungerCharge = Math.min(1, this.plungerCharge + dt * 1.5);
     this.plungerGroup.position.z = 10.65 + this.plungerCharge * 1.05;
     this.springCoils.forEach((c, idx) => {
       c.position.z = 0.35 + idx * (0.24 - this.plungerCharge * 0.11);
     });
 
-    // Combo & Ball Save decay
     if (this.comboTimer > 0) {
       this.comboTimer -= dt;
       if (this.comboTimer <= 0) {
@@ -937,6 +956,8 @@ export class ChangballGame {
     }
 
     if (this.kickout.cooldown > 0) this.kickout.cooldown -= dt;
+    if (this.rampCooldown > 0) this.rampCooldown -= dt;
+    if (this.spinnerCooldown > 0) this.spinnerCooldown -= dt;
 
     // Spinner rotation & ticks
     if (Math.abs(this.spinner.vel) > 0.2) {
@@ -949,7 +970,7 @@ export class ChangballGame {
         this.spinner.tickAccum -= Math.PI;
         this.sfx.spinner(Math.abs(this.spinner.vel));
         const pts = Math.round(75 * this.mods.spinnerMult);
-        this._addScore(pts, this.spinner.x, this.spinner.z, `+${pts}`, '#fb923c', 0.8);
+        this._addScore(pts, this.spinner.x, this.spinner.z, `+${pts}`, '#fb923c', 0.82, false);
         const sc = this.worldToScreen(this.spinner.x, 1.0, this.spinner.z);
         this.fx.burstStars(sc.x, sc.y, 4, ['#fb923c', '#facc15', '#ffffff'], 0.65);
       }
@@ -962,17 +983,19 @@ export class ChangballGame {
     this.holeStar.rotation.y -= dt * 2.4;
 
     // Bumper pop spring & Slingshot impact flash
-    for (const b of this.bumpers) {
+    const palBumpers = PALETTES[(this.level - 1) % PALETTES.length].bumpers;
+    this.bumpers.forEach((b, idx) => {
       if (b.pop > 0) {
         b.pop = Math.max(0, b.pop - dt * 5.2);
         const k = Math.sin(b.pop * Math.PI);
         b.mesh.scale.set(1 + k * 0.28, 1 + k * 0.36, 1 + k * 0.28);
-        b.skirtMat.color.setHex(b.pop > 0.65 ? 0xffffff : new THREE.Color(PALETTES[(this.level - 1) % PALETTES.length].bumpers[this.bumpers.indexOf(b) % 5]).getHex());
+        b.skirtMat.color.setHex(b.pop > 0.65 ? 0xffffff : new THREE.Color(palBumpers[idx % 5]).getHex());
       } else {
         b.mesh.scale.set(1, 1, 1);
       }
-    }
+    });
     for (const sl of this.slings) {
+      if (sl.cd > 0) sl.cd -= dt;
       if (sl.flash > 0) {
         sl.flash = Math.max(0, sl.flash - dt * 6);
         const s = 1 + Math.sin(sl.flash * Math.PI) * 0.14;
@@ -1009,18 +1032,19 @@ export class ChangballGame {
             b.y = b.r;
             b.vx = -9.5 - Math.random() * 2.5;
             b.vz = 5.5 + Math.random() * 2.0;
-            this.kickout.cooldown = 1.2;
+            this.kickout.cooldown = 3.2; // Anti-infinite kickout cooldown!
             this.sfx.kickoutFire();
-            this.shake = Math.max(this.shake, 0.38);
-            this.hitStop = 0.025;
+            this.shake = Math.max(this.shake, 0.44);
+            this.hitStop = 0.055; // Comic impact freeze frame!
+            this.fx.triggerSpeedLines(0.28, '#a855f7');
             const sc = this.worldToScreen(this.kickout.x, 0.8, this.kickout.z);
-            this.fx.shockRing(sc.x, sc.y, '#a855f7', 78);
-            this.fx.burstStars(sc.x, sc.y, 16, ['#a855f7', '#facc15', '#38bdf8', '#ffffff'], 1.25);
+            this.fx.shockRing(sc.x, sc.y, '#a855f7', 82);
+            this.fx.burstStars(sc.x, sc.y, 18, ['#a855f7', '#facc15', '#38bdf8', '#ffffff'], 1.3);
             if (this.mods.luckyKickout || Math.random() < 0.55) {
               this.spawnBonusBall(this.kickout.x - 0.8, this.kickout.z + 0.5, -7.5, 7.0);
-              this._addScore(this.mods.luckyKickout ? 1000 : 600, this.kickout.x, this.kickout.z, 'MULTIBALL!', '#ec4899', 1.38);
+              this._addScore(this.mods.luckyKickout ? 1000 : 600, this.kickout.x, this.kickout.z, 'MULTIBALL!', '#ec4899', 1.25, true);
             } else {
-              this._addScore(1200, this.kickout.x, this.kickout.z, 'JACKPOT!', '#fde047', 1.38);
+              this._addScore(1200, this.kickout.x, this.kickout.z, 'JACKPOT!', '#fde047', 1.25, true);
             }
           }
           continue;
@@ -1037,18 +1061,17 @@ export class ChangballGame {
           if (b.rampT >= 1) {
             b.onRamp = false;
             b.y = b.r;
-            b.vx = -0.8;
-            b.vz = 9.5;
+            // Slight natural exit variance prevents mindless 1-flipper infinite ramp loops
+            b.vx = -1.2 + (Math.random() - 0.5) * 2.4;
+            b.vz = 9.0 + Math.random() * 2.0;
           }
           continue;
         }
 
-        // Gravity & mild drag
         b.vz += 21.0 * h;
         b.vx *= Math.pow(0.992, h * 60);
         b.vz *= Math.pow(0.992, h * 60);
 
-        // Magnet ball subtle homing
         if (b.type === 'magnet' && !b.inLane && b.z < 2.0) {
           let bestB = null, bestD2 = 18;
           for (const bmp of this.bumpers) {
@@ -1075,11 +1098,9 @@ export class ChangballGame {
 
         if (b.inLane && b.x < DIVIDER_X - 0.35) b.inLane = false;
 
-        // Outer side walls
         if (b.x - b.r < LEFT_X) { b.x = LEFT_X + b.r; b.vx = Math.abs(b.vx) * 0.78; }
         if (b.x + b.r > RIGHT_X) { b.x = RIGHT_X - b.r; b.vx = -Math.abs(b.vx) * 0.78; }
 
-        // Shooter divider wall
         if (b.z > ARCH_Z + 0.2) {
           if (b.inLane) {
             if (b.x - b.r < DIVIDER_X + 0.16) { b.x = DIVIDER_X + 0.16 + b.r; b.vx = Math.abs(b.vx) * 0.5; }
@@ -1089,7 +1110,7 @@ export class ChangballGame {
           }
         }
 
-        // Top Arch (smooth tangential launch guide!)
+        // Top Arch smooth tangential guide
         if (b.z < ARCH_Z) {
           const dx = b.x;
           const dz = b.z - ARCH_Z;
@@ -1130,7 +1151,7 @@ export class ChangballGame {
           }
         }
 
-        // Slingshots
+        // Slingshots (with cooldown + angle variance to prevent ping-pong infinites!)
         for (let si = 0; si < this.slings.length; si++) {
           const sl = this.slings[si];
           const cp = closestPointOnSegment(b.x, b.z, sl.ax, sl.az, sl.bx, sl.bz);
@@ -1141,19 +1162,27 @@ export class ChangballGame {
             const nx = dx / d, nz = dz / d;
             b.x = cp.x + nx * minD;
             b.z = cp.z + nz * minD;
-            b.vx = sl.nx * 16.0;
-            b.vz = sl.nz * 16.0;
-            sl.flash = 1;
-            this.sfx.slingshot();
-            this.shake = Math.max(this.shake, 0.22);
-            const sc = this.worldToScreen(cp.x, 0.6, cp.z);
-            this.fx.burstStars(sc.x, sc.y, 9, ['#06b6d4', '#facc15', '#ffffff'], 0.95);
-            if (this.mods.shockSlings) this.fx.shockRing(sc.x, sc.y, '#06b6d4', 58);
-            this._addScore(this.mods.shockSlings ? 300 : 80, cp.x, cp.z, 'POW!', '#38bdf8', 1.0);
+            const jit = (Math.random() - 0.5) * 0.22;
+            const ca = Math.cos(jit), sa = Math.sin(jit);
+            const kx = sl.nx * ca - sl.nz * sa;
+            const kz = sl.nx * sa + sl.nz * ca;
+            b.vx = kx * 16.0;
+            b.vz = kz * 16.0;
+            if (sl.cd <= 0) {
+              sl.cd = 0.16;
+              sl.flash = 1;
+              this.sfx.slingshot();
+              this.shake = Math.max(this.shake, 0.26);
+              this.hitStop = 0.032; // Crisp comic freeze-frame on POW!
+              const sc = this.worldToScreen(cp.x, 0.6, cp.z);
+              this.fx.burstStars(sc.x, sc.y, 10, ['#06b6d4', '#facc15', '#ffffff'], 1.0);
+              if (this.mods.shockSlings) this.fx.shockRing(sc.x, sc.y, '#06b6d4', 60);
+              this._addScore(this.mods.shockSlings ? 300 : 80, cp.x, cp.z, 'POW!', '#38bdf8', 1.05, true);
+            }
           }
         }
 
-        // Pop Bumpers
+        // Pop Bumpers (with angle jitter to prevent 2-bumper oscillation infinite!)
         for (let idx = 0; idx < this.bumpers.length; idx++) {
           const bmp = this.bumpers[idx];
           const dx = b.x - bmp.x, dz = b.z - bmp.z;
@@ -1163,30 +1192,35 @@ export class ChangballGame {
             const nx = dx / d, nz = dz / d;
             b.x = bmp.x + nx * minD;
             b.z = bmp.z + nz * minD;
+            const jit = (Math.random() - 0.5) * 0.16;
+            const ca = Math.cos(jit), sa = Math.sin(jit);
             const kick = (15.0 + (b.type === 'giant' ? 2.5 : 0)) * this.mods.bumperKick;
-            b.vx = nx * kick;
-            b.vz = nz * kick;
+            b.vx = (nx * ca - nz * sa) * kick;
+            b.vz = (nx * sa + nz * ca) * kick;
             this._hitBumper(bmp, b);
           }
         }
 
-        // 3D Elevated Ramp entrance
-        if (!b.inLane && b.vz < -5.2 && Math.hypot(b.x - (-4.85), b.z - (-0.3)) < 1.1) {
+        // 3D Elevated Ramp entrance (with 2.5s anti-infinite cooldown!)
+        if (!b.inLane && this.rampCooldown <= 0 && b.vz < -5.2 && Math.hypot(b.x - (-4.85), b.z - (-0.3)) < 1.1) {
           b.onRamp = true;
           b.rampT = 0.03;
+          this.rampCooldown = 2.5;
           this.sfx.ramp();
-          this.hitStop = 0.02;
+          this.hitStop = 0.05; // Big comic freeze frame!
+          this.fx.triggerSpeedLines(0.26, '#fde047');
           this.combo = Math.min(20, this.combo + (this.mods.rampMult > 1 ? 3 : 2));
           const pts = Math.round(900 * this.mods.rampMult);
-          this._addScore(pts, -4.85, -0.3, `RAMP! +${pts}`, '#fde047', 1.38);
+          this._addScore(pts, -4.85, -0.3, 'RAMP!', '#fde047', 1.3, true);
           const sc = this.worldToScreen(-4.85, 0.8, -0.3);
-          this.fx.burstStars(sc.x, sc.y, 15, ['#fde047', '#ff3b5c', '#38bdf8', '#ffffff'], 1.25);
+          this.fx.burstStars(sc.x, sc.y, 16, ['#fde047', '#ff3b5c', '#38bdf8', '#ffffff'], 1.25);
           continue;
         }
 
-        // Spinner Gate
-        if (!b.inLane && Math.abs(b.z - this.spinner.z) < 0.55 && Math.abs(b.x - this.spinner.x) < 0.85 && Math.abs(b.vz) > 4.2) {
-          this.spinner.vel = Math.max(Math.abs(this.spinner.vel), Math.abs(b.vz) * 1.95) * Math.sign(-b.vz || 1);
+        // Spinner Gate (with 0.35s pass-through anti-infinite cooldown!)
+        if (!b.inLane && this.spinnerCooldown <= 0 && Math.abs(b.z - this.spinner.z) < 0.55 && Math.abs(b.x - this.spinner.x) < 0.85 && Math.abs(b.vz) > 4.5) {
+          this.spinnerCooldown = 0.35;
+          this.spinner.vel = Math.max(Math.abs(this.spinner.vel), Math.abs(b.vz) * 1.85) * Math.sign(-b.vz || 1);
         }
 
         // Kickout Hole
@@ -1196,7 +1230,7 @@ export class ChangballGame {
           b.vx = 0; b.vz = 0;
           this.sfx.kickoutCatch();
           const sc = this.worldToScreen(this.kickout.x, 0.5, this.kickout.z);
-          this.fx.shockRing(sc.x, sc.y, '#a855f7', 46);
+          this.fx.shockRing(sc.x, sc.y, '#a855f7', 48);
           continue;
         }
 
@@ -1228,13 +1262,13 @@ export class ChangballGame {
                 b.vx += svx * 0.54;
                 b.vz += svz * 0.54;
                 const sc = this.worldToScreen(cp.x, 0.5, cp.z);
-                this.fx.burstStars(sc.x, sc.y, 5, ['#ffffff', '#facc15'], 0.7);
+                this.fx.burstStars(sc.x, sc.y, 5, ['#ffffff', '#facc15'], 0.72);
               }
             }
           }
         }
 
-        // Anti-Soft-Lock Watchdog (guarantees zero permanent stuck balls!)
+        // Anti-Soft-Lock Watchdog
         if (sub === 0 && !b.inLane && !b.held && !b.onRamp) {
           const moved = Math.hypot(b.x - b.lastX, b.z - b.lastZ);
           if (moved < 0.08 && Math.hypot(b.vx, b.vz) < 1.2) {
@@ -1246,7 +1280,7 @@ export class ChangballGame {
               this.sfx.bumper(2);
               const sc = this.worldToScreen(b.x, 0.6, b.z);
               this.fx.burstStars(sc.x, sc.y, 8, ['#facc15', '#ffffff'], 0.85);
-              this.fx.callout(sc.x, sc.y, 'POP!', '#facc15', 0.95);
+              this.fx.callout(sc.x, sc.y, 'POP!', '#facc15', 0.95, false);
             }
           } else {
             b.stuckTimer = 0;
@@ -1255,28 +1289,32 @@ export class ChangballGame {
           }
         }
 
-        // Magnet Save Ball drain rescue
+        // Magnet Save Ball rescue (once per primary ball)
         if (b.type === 'magnet' && !b.magnetSaved && b.z > 10.2 && !b.inLane) {
           b.magnetSaved = true;
           b.vz = -20;
           b.vx = (-0.6 - b.x) * 1.4;
           this.sfx.ballSave();
+          this.hitStop = 0.04;
           const sc = this.worldToScreen(b.x, 0.6, b.z);
           this.fx.shockRing(sc.x, sc.y, '#c084fc', 68);
-          this.fx.callout(sc.x, sc.y, 'YOINK!', '#c084fc', 1.25);
+          this.fx.callout(sc.x, sc.y, 'YOINK!', '#c084fc', 1.15, true);
         }
 
-        // Drain check
+        // Drain check (Ball Save triggers AT MOST ONCE per ball!)
         if (b.z > DRAIN_Z) {
           this.tableGroup.remove(b.mesh, b.shadow);
           this.balls.splice(bi, 1);
           if (this.balls.length === 0) {
-            if (this.ballSaveTimer > 0) {
+            if (this.ballSaveTimer > 0 && !this.ballSaveUsed) {
+              this.ballSaveUsed = true;
+              this.ballSaveTimer = 0;
               this.sfx.ballSave();
               const sc = this.worldToScreen(-0.6, 0.6, 9.5);
               this.fx.burstStars(sc.x, sc.y, 14, ['#22c55e', '#fde047', '#ffffff'], 1.15);
-              this.fx.callout(sc.x, sc.y, 'BALL SAVED!', '#4ade80', 1.3);
+              this.fx.callout(sc.x, sc.y, 'SAVED!', '#4ade80', 1.2, true);
               this.spawnBallInLane();
+              this.ballSaveUsed = true; // Keep spent for this ball!
               this.balls[0].vz = -40;
             } else {
               this.sfx.drain();
@@ -1298,13 +1336,12 @@ export class ChangballGame {
       }
     }
 
-    // Sync 3D visuals & contact shadows
     for (const side of ['left', 'right']) {
       this.flipperMeshes[side].group.rotation.y = -this.flippers[side].angle;
     }
     for (const b of this.balls) {
       b.mesh.position.set(b.x, b.y, b.z);
-      b.shadow.position.set(b.x + 0.12, 0.025, b.z + 0.16);
+      b.shadow.position.set(b.x + 0.14, 0.025, b.z + 0.18);
       const heightFade = Math.max(0.12, 0.34 - (b.y - b.r) * 0.1);
       b.shadow.material.opacity = heightFade;
       if (!b.inLane && Math.hypot(b.vx, b.vz) > 14 && Math.random() < 0.42) {
@@ -1319,33 +1356,38 @@ export class ChangballGame {
     bmp.pop = 1;
     ball.bumperHits++;
     this.sfx.bumper(this.combo);
-    this.shake = Math.max(this.shake, ball.type === 'giant' ? 0.36 : 0.18);
+    this.shake = Math.max(this.shake, ball.type === 'giant' ? 0.38 : 0.2);
 
     const giantMult = ball.type === 'giant' ? 2 : 1;
     const pts = Math.round(bmp.pts * this.mods.bumperMult * giantMult);
-    const words = ['BAM!', 'POW!', 'POP!', 'ZING!'];
-    const word = this.combo >= 5 ? words[this.combo % words.length] : `+${pts * this.combo}`;
+    const words = ['BAM!', 'WHAM!', 'POW!', 'KRAK!'];
+    const bigHit = this.combo >= 4 || ball.type === 'giant';
+    const word = bigHit ? words[this.combo % words.length] : `+${pts * this.combo}`;
+
+    if (bigHit) this.hitStop = Math.max(this.hitStop, 0.036); // Snappy comic hit-stop freeze!
 
     const sc = this.worldToScreen(bmp.x, 0.9, bmp.z);
-    this.fx.shockRing(sc.x, sc.y, '#facc15', ball.type === 'giant' ? 80 : 54);
-    this.fx.burstStars(sc.x, sc.y, ball.type === 'giant' ? 15 : 10, ['#facc15', '#ff3b5c', '#38bdf8', '#ffffff'], ball.type === 'giant' ? 1.25 : 0.95);
-    this._addScore(pts, bmp.x, bmp.z, word, '#fde047', ball.type === 'giant' ? 1.22 : 1.0);
+    this.fx.shockRing(sc.x, sc.y, '#facc15', ball.type === 'giant' ? 84 : 56);
+    this.fx.burstStars(sc.x, sc.y, ball.type === 'giant' ? 16 : 10, ['#facc15', '#ff3b5c', '#38bdf8', '#ffffff'], ball.type === 'giant' ? 1.25 : 0.95);
+    this._addScore(pts, bmp.x, bmp.z, word, '#fde047', bigHit ? 1.15 : 0.98, bigHit);
 
     if (ball.type === 'bomb' && ball.bumperHits % 3 === 0) {
       this.sfx.bomb();
-      this.shake = Math.max(this.shake, 0.55);
-      this.hitStop = 0.03;
-      this.fx.shockRing(sc.x, sc.y, '#ef4444', 124);
-      this.fx.burstStars(sc.x, sc.y, 20, ['#ef4444', '#facc15', '#fb923c', '#ffffff'], 1.48);
-      this.fx.callout(sc.x, sc.y - 24, 'BOOM!', '#ff4d4d', 1.48);
+      this.shake = Math.max(this.shake, 0.6);
+      this.hitStop = 0.062; // Big Spider-Verse freeze frame!
+      this.fx.triggerSpeedLines(0.3, '#ff3b5c');
+      this.fx.shockRing(sc.x, sc.y, '#ef4444', 130);
+      this.fx.burstStars(sc.x, sc.y, 22, ['#ef4444', '#facc15', '#fb923c', '#ffffff'], 1.5);
+      this.fx.callout(sc.x, sc.y - 24, 'KABOOM!', '#ff4d4d', 1.38, true);
       for (const other of this.bumpers) {
         if (other !== bmp && Math.hypot(other.x - bmp.x, other.z - bmp.z) < 4.8) {
           other.pop = 1;
-          this._addScore(Math.round(other.pts * this.mods.bumperMult), other.x, other.z, 'BLAST!', '#fb923c', 0.95);
+          this._addScore(Math.round(other.pts * this.mods.bumperMult), other.x, other.z, 'BLAST!', '#fb923c', 0.95, false);
         }
       }
     } else if (ball.type === 'lightning') {
       this.sfx.zap();
+      this.hitStop = Math.max(this.hitStop, 0.032);
       const sorted = this.bumpers
         .filter((o) => o !== bmp)
         .sort((a, c) => Math.hypot(a.x - bmp.x, a.z - bmp.z) - Math.hypot(c.x - bmp.x, c.z - bmp.z))
@@ -1354,17 +1396,18 @@ export class ChangballGame {
         target.pop = 0.85;
         const ts = this.worldToScreen(target.x, 0.9, target.z);
         this.fx.lightning(sc.x, sc.y, ts.x, ts.y, '#fde047');
-        this._addScore(Math.round(target.pts * 0.75 * this.mods.bumperMult), target.x, target.z, 'ZAP!', '#fde047', 0.95);
+        this._addScore(Math.round(target.pts * 0.75 * this.mods.bumperMult), target.x, target.z, 'ZAP!', '#fde047', 1.0, true);
       }
-    } else if (ball.type === 'splitter' && ball.bumperHits % 5 === 0) {
+    } else if (ball.type === 'splitter' && ball.isPrimary && ball.bumperHits % 7 === 0) {
       this.sfx.split();
+      this.hitStop = 0.045;
       this.spawnBonusBall(ball.x, ball.z, -ball.vx * 0.85 + 3, ball.vz * 0.85);
-      this.fx.callout(sc.x, sc.y - 22, 'SPLIT!', '#22d3ee', 1.32);
+      this.fx.callout(sc.x, sc.y - 22, 'SPLIT!', '#22d3ee', 1.25, true);
     }
   }
 
   _updateLights(now) {
-    const t = now * 0.006 * (this.state === 'playing' ? (1 + this.combo * 0.14) : 1);
+    const t = now * 0.006 * (1 + this.combo * 0.14);
     const activeIdx = Math.floor(t) % 8;
     for (const l of this.chaseLights) {
       const lit = l.idx === activeIdx || l.idx === ((activeIdx + 4) % 8);
@@ -1376,6 +1419,8 @@ export class ChangballGame {
     const dt = Math.min(0.033, Math.max(0.004, (now - this._lastTime) / 1000));
     this._lastTime = now;
 
+    // Advance 8-FPS comic outline boil clock
+    BOIL_TIME.value = now * 0.001;
     this._updateLights(now);
 
     if (this.hitStop > 0) {
@@ -1383,27 +1428,8 @@ export class ChangballGame {
     } else if (this.state === 'playing') {
       this._stepPhysics(dt);
     } else {
-      // Living attract-mode animation on Title / Draft screens!
       this.holeRing.rotation.z += dt * 1.8;
       this.holeStar.rotation.y -= dt * 2.4;
-      this.spinnerBlade.rotation.x += dt * 4.5;
-      this.attractTimer += dt;
-      if (this.attractTimer > 0.65) {
-        this.attractTimer = 0;
-        const b = this.bumpers[Math.floor(Math.random() * this.bumpers.length)];
-        b.pop = 1;
-        if (this.state === 'title') {
-          const sc = this.worldToScreen(b.x, 0.9, b.z);
-          this.fx.burstStars(sc.x, sc.y, 5, ['#facc15', '#ff3b5c', '#38bdf8', '#ffffff'], 0.7);
-        }
-      }
-      for (const b of this.bumpers) {
-        if (b.pop > 0) {
-          b.pop = Math.max(0, b.pop - dt * 4.2);
-          const k = Math.sin(b.pop * Math.PI);
-          b.mesh.scale.set(1 + k * 0.22, 1 + k * 0.28, 1 + k * 0.22);
-        }
-      }
     }
 
     if (this.shake > 0.005) {
