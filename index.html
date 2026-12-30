@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>Changball — 3D Comic Pinball Roguelike</title>
   <meta name="description" content="3D top-down pop-art comic pinball roguelike with custom balls, 3D ramp, spinner, kickout multiball & comic starburst VFX." />
-  <meta name="theme-color" content="#1c2440" />
+  <meta name="theme-color" content="#14192d" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <style>
@@ -22,9 +22,9 @@
       margin: 0;
       padding: 0;
       width: 100%;
-      height: 100%;
+      height: 100dvh;
       overflow: hidden;
-      background: #1c2440;
+      background: #14192d;
       color: #fff;
       font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
       user-select: none;
@@ -35,40 +35,40 @@
     .shell {
       position: fixed;
       inset: 0;
+      height: 100dvh;
       display: flex;
       flex-direction: column;
     }
 
-    /* Ultra-clean Comic HUD Bar */
+    /* Compact Comic HUD Bar */
     .hud {
       position: relative;
       z-index: 10;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 8px;
-      padding: calc(8px + env(safe-area-inset-top, 0px)) 12px 8px;
-      background: rgba(18, 17, 24, 0.72);
-      border-bottom: 2px solid #121118;
-      backdrop-filter: blur(8px);
-      -webkit-backdrop-filter: blur(8px);
+      gap: 6px;
+      padding: calc(6px + env(safe-area-inset-top, 0px)) 10px 6px;
+      background: rgba(16, 19, 34, 0.88);
+      border-bottom: 2.5px solid var(--ink);
+      flex: none;
     }
 
-    .hud-left, .hud-right { display: flex; align-items: center; gap: 7px; }
+    .hud-left, .hud-right { display: flex; align-items: center; gap: 6px; }
     .hud-center { flex: 1 1 auto; display: flex; flex-direction: column; align-items: center; min-width: 0; }
 
     .back-pill {
       display: inline-flex;
       align-items: center;
-      gap: 4px;
-      height: 32px;
-      padding: 0 10px;
+      gap: 3px;
+      height: 30px;
+      padding: 0 9px;
       border-radius: 999px;
       border: 2px solid var(--ink);
       background: var(--paper);
       color: var(--ink);
       text-decoration: none;
-      font-size: 12px;
+      font-size: 11.5px;
       font-weight: 800;
       box-shadow: 0 2px 0 var(--ink);
       touch-action: manipulation;
@@ -77,46 +77,51 @@
     .lvl-chip {
       display: inline-flex;
       align-items: center;
-      gap: 6px;
-      height: 30px;
-      padding: 0 9px;
+      height: 28px;
+      padding: 0 8px;
       border-radius: 999px;
       border: 2px solid var(--ink);
       background: var(--gold);
       color: var(--ink);
-      font-size: 12px;
+      font-size: 11.5px;
       font-weight: 900;
       box-shadow: 0 2px 0 var(--ink);
+      white-space: nowrap;
     }
 
-    .score-row {
-      display: flex;
-      align-items: baseline;
-      gap: 6px;
-    }
+    .score-row { display: flex; align-items: baseline; gap: 5px; }
     .score-val {
-      font-size: 22px;
+      font-size: 21px;
       font-weight: 900;
       letter-spacing: -0.02em;
       font-variant-numeric: tabular-nums;
       line-height: 1;
       text-shadow: 0 2px 0 var(--ink);
+      display: inline-block;
     }
+    .score-val.is-pop { animation: scorePop 160ms ease-out; }
+    @keyframes scorePop {
+      0% { transform: scale(1); }
+      45% { transform: scale(1.22); color: #fde047; }
+      100% { transform: scale(1); }
+    }
+
     .combo-val {
-      padding: 2px 6px;
+      padding: 1px 6px;
       border-radius: 6px;
-      background: #272a3a;
+      background: #272b42;
       border: 1.5px solid var(--ink);
       font-size: 11px;
       font-weight: 900;
       color: #fde047;
     }
-    .combo-val.is-hot { background: var(--red); color: #fff; }
+    .combo-val.is-hot { background: var(--red); color: #fff; animation: hotPulse 0.45s ease-in-out infinite alternate; }
+    @keyframes hotPulse { from { transform: scale(1); } to { transform: scale(1.1); } }
 
     .lvl-track {
-      width: min(170px, 38vw);
+      width: min(156px, 36vw);
       height: 6px;
-      margin-top: 4px;
+      margin-top: 3px;
       border-radius: 999px;
       background: rgba(255,255,255,0.16);
       border: 1.5px solid var(--ink);
@@ -130,15 +135,15 @@
     }
 
     .balls-val {
-      font-size: 12px;
-      letter-spacing: 2px;
+      font-size: 11px;
+      letter-spacing: 1.5px;
       color: var(--gold);
       text-shadow: 0 1px 0 var(--ink);
     }
 
     .mute-btn {
-      width: 32px;
-      height: 32px;
+      width: 30px;
+      height: 30px;
       border-radius: 999px;
       border: 2px solid var(--ink);
       background: var(--paper);
@@ -154,7 +159,7 @@
     .mute-btn.is-muted .ic-on { display: none; }
     .mute-btn.is-muted .ic-off { display: block; }
 
-    /* Stage */
+    /* Full-bleed Stage */
     .stage {
       position: relative;
       flex: 1 1 auto;
@@ -174,47 +179,52 @@
 
     .sub-hud {
       position: absolute;
-      top: 8px;
-      left: 10px;
-      right: 10px;
+      top: 6px;
+      left: 8px;
+      right: 8px;
       display: flex;
       justify-content: space-between;
       pointer-events: none;
       z-index: 5;
     }
     .mini-pill {
-      padding: 3px 9px;
+      padding: 2px 8px;
       border-radius: 999px;
-      background: rgba(18, 17, 24, 0.72);
-      border: 2px solid rgba(255,255,255,0.22);
-      font-size: 11px;
+      background: rgba(16, 19, 34, 0.78);
+      border: 2px solid rgba(255,255,255,0.24);
+      font-size: 10.5px;
       font-weight: 800;
       letter-spacing: 0.02em;
       color: #f8fafc;
     }
 
-    /* Mobile / Quick Plunger Launch Button (only shown when ball is waiting in lane) */
+    /* Mobile Plunger Launch Button */
     .launch-btn {
       position: absolute;
-      right: 14px;
-      bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+      right: 12px;
+      bottom: calc(14px + env(safe-area-inset-bottom, 0px));
       z-index: 8;
-      height: 52px;
-      padding: 0 18px;
+      height: 48px;
+      padding: 0 16px;
       border-radius: 14px;
       border: 3px solid var(--ink);
       background: var(--red);
       color: #fff;
       font-family: "Arial Black", Impact, sans-serif;
-      font-size: 15px;
+      font-size: 14px;
       letter-spacing: 0.04em;
       box-shadow: 0 4px 0 var(--ink);
       cursor: pointer;
       touch-action: manipulation;
+      animation: launchBounce 1.1s ease-in-out infinite;
     }
-    .launch-btn:active { transform: translateY(2px); box-shadow: 0 2px 0 var(--ink); }
+    .launch-btn:active { transform: translateY(2px) scale(0.97); box-shadow: 0 2px 0 var(--ink); animation: none; }
+    @keyframes launchBounce {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(-3px); }
+    }
 
-    /* Comic Overlays (Title, Level-Up Draft, Game Over) */
+    /* Pop-Art Overlays */
     .overlay {
       position: fixed;
       inset: 0;
@@ -222,21 +232,14 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      padding: 18px;
-      background: rgba(14, 16, 28, 0.72);
-      backdrop-filter: blur(5px);
-      -webkit-backdrop-filter: blur(5px);
+      padding: 16px;
+      background: rgba(12, 15, 28, 0.56);
     }
 
-    .panel {
+    .title-wrap {
+      position: relative;
       width: 100%;
-      max-width: 420px;
-      background: var(--paper);
-      color: var(--ink);
-      border: 4px solid var(--ink);
-      border-radius: 20px;
-      padding: 22px 18px;
-      box-shadow: 0 8px 0 var(--ink);
+      max-width: 360px;
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -244,50 +247,97 @@
       text-align: center;
     }
 
-    .logo {
+    .burst-badge {
+      position: relative;
+      padding: 22px 24px 18px;
+      background: var(--paper);
+      border: 4px solid var(--ink);
+      border-radius: 22px;
+      box-shadow: 0 8px 0 var(--ink);
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+      animation: panelPop 280ms cubic-bezier(.22, 1.35, .36, 1) both;
+    }
+
+    @keyframes panelPop {
+      from { opacity: 0; transform: scale(0.86) translateY(14px); }
+      to { opacity: 1; transform: scale(1) translateY(0); }
+    }
+
+    .logo-row {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 1px;
+      transform: rotate(-2.5deg);
+      margin-top: 2px;
+    }
+    .logo-ch {
+      display: inline-block;
       font-family: "Arial Black", Impact, sans-serif;
-      font-size: 42px;
-      line-height: 0.95;
-      letter-spacing: -0.02em;
+      font-size: 38px;
+      line-height: 1;
       color: var(--gold);
       -webkit-text-stroke: 2.5px var(--ink);
       text-shadow: 0 4px 0 var(--ink);
-      transform: rotate(-2deg);
+      animation: letterBob 1.6s ease-in-out infinite;
+    }
+    .logo-ch:nth-child(even) { color: #ff3b5c; }
+    .logo-ch:nth-child(3n) { color: #38bdf8; }
+    .logo-ch:nth-child(1) { animation-delay: 0ms; }
+    .logo-ch:nth-child(2) { animation-delay: 70ms; }
+    .logo-ch:nth-child(3) { animation-delay: 140ms; }
+    .logo-ch:nth-child(4) { animation-delay: 210ms; }
+    .logo-ch:nth-child(5) { animation-delay: 280ms; }
+    .logo-ch:nth-child(6) { animation-delay: 350ms; }
+    .logo-ch:nth-child(7) { animation-delay: 420ms; }
+    .logo-ch:nth-child(8) { animation-delay: 490ms; }
+    .logo-ch:nth-child(9) { animation-delay: 560ms; }
+    .logo-ch:nth-child(10) { animation-delay: 630ms; }
+    @keyframes letterBob {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(-5px); }
     }
 
-    .subtitle {
-      font-size: 13.5px;
+    .title-best {
+      display: inline-block;
+      padding: 4px 12px;
+      border-radius: 999px;
+      background: var(--gold);
+      border: 2.5px solid var(--ink);
+      color: var(--ink);
+      font-size: 12px;
+      font-weight: 900;
+      letter-spacing: 0.04em;
+      box-shadow: 0 2px 0 var(--ink);
+    }
+
+    .keys-line {
+      font-size: 12px;
       font-weight: 700;
       color: #475569;
       margin: 0;
     }
 
-    .keys-hint {
-      font-size: 12px;
-      font-weight: 700;
-      color: #64748b;
-      background: #f1efe8;
-      border: 2px solid var(--ink);
-      border-radius: 10px;
-      padding: 8px 12px;
-      width: 100%;
-    }
-
     .cta-btn {
       width: 100%;
-      height: 50px;
+      height: 52px;
       border-radius: 14px;
-      border: 3px solid var(--ink);
+      border: 3.5px solid var(--ink);
       background: var(--red);
       color: #fff;
       font-family: "Arial Black", Impact, sans-serif;
-      font-size: 18px;
-      letter-spacing: 0.04em;
-      box-shadow: 0 4px 0 var(--ink);
+      font-size: 20px;
+      letter-spacing: 0.05em;
+      box-shadow: 0 5px 0 var(--ink);
       cursor: pointer;
       touch-action: manipulation;
+      transition: transform .08s, box-shadow .08s;
     }
-    .cta-btn:active { transform: translateY(2px); box-shadow: 0 2px 0 var(--ink); }
+    .cta-btn:active { transform: translateY(3px); box-shadow: 0 2px 0 var(--ink); }
 
     /* Draft Cards */
     .draft-title {
@@ -296,6 +346,7 @@
       color: var(--red);
       -webkit-text-stroke: 1.5px var(--ink);
       text-shadow: 0 3px 0 var(--ink);
+      transform: rotate(-1.5deg);
     }
     .draft-cards {
       width: 100%;
@@ -306,46 +357,54 @@
     .draft-card {
       width: 100%;
       text-align: left;
-      padding: 12px 14px;
+      padding: 10px 12px;
       border-radius: 14px;
       border: 3px solid var(--ink);
       background: #fff;
       box-shadow: 0 4px 0 var(--ink);
       display: flex;
-      flex-direction: column;
-      gap: 3px;
+      align-items: center;
+      gap: 11px;
       cursor: pointer;
       touch-action: manipulation;
-      transition: transform .1s;
+      animation: cardSlide 240ms cubic-bezier(.22, 1.25, .36, 1) both;
     }
     .draft-card:active { transform: translateY(2px); box-shadow: 0 2px 0 var(--ink); }
+    @keyframes cardSlide {
+      from { opacity: 0; transform: translateX(-16px) scale(0.95); }
+      to { opacity: 1; transform: translateX(0) scale(1); }
+    }
+    .draft-icon {
+      width: 44px;
+      height: 44px;
+      border-radius: 12px;
+      background: var(--c-accent, #facc15);
+      border: 2.5px solid var(--ink);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 22px;
+      flex: none;
+      box-shadow: 0 2px 0 var(--ink);
+    }
+    .draft-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
     .draft-tag {
       align-self: flex-start;
-      padding: 2px 7px;
-      border-radius: 6px;
+      padding: 1px 6px;
+      border-radius: 5px;
       background: var(--c-accent, #facc15);
       border: 1.5px solid var(--ink);
       color: var(--ink);
-      font-size: 10px;
+      font-size: 9.5px;
       font-weight: 900;
       letter-spacing: 0.04em;
     }
-    .draft-name {
-      font-size: 16px;
-      font-weight: 900;
-      color: var(--ink);
-      margin-top: 2px;
-    }
-    .draft-desc {
-      font-size: 12.5px;
-      font-weight: 600;
-      color: #475569;
-      line-height: 1.3;
-    }
+    .draft-name { font-size: 15.5px; font-weight: 900; color: var(--ink); }
+    .draft-desc { font-size: 12px; font-weight: 600; color: #475569; line-height: 1.28; }
 
     .over-score {
       font-family: "Arial Black", Impact, sans-serif;
-      font-size: 38px;
+      font-size: 40px;
       color: var(--ink);
       line-height: 1;
     }
@@ -368,8 +427,8 @@
       <div class="hud-right">
         <span class="balls-val" id="balls-val">●●●</span>
         <button type="button" class="mute-btn" id="mute-btn" aria-label="Toggle sound">
-          <svg class="ic-on" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
-          <svg class="ic-off" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>
+          <svg class="ic-on" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
+          <svg class="ic-off" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>
         </button>
       </div>
     </header>
@@ -385,41 +444,45 @@
     </main>
   </div>
 
-  <!-- Title Overlay -->
+  <!-- Animated Pop-Art Title Screen -->
   <div class="overlay" id="title-overlay">
-    <div class="panel">
-      <div class="logo">CHANGBALL!</div>
-      <p class="subtitle">3D Pop-Art Comic Pinball Roguelike</p>
-      <div class="keys-hint">
-        Mobile: Tap Left / Right side to flip · Hold Launch<br />
-        PC: A / D or ← / → to flip · Hold Space to launch
+    <div class="title-wrap">
+      <div class="burst-badge">
+        <div class="logo-row" aria-label="CHANGBALL!">
+          <span class="logo-ch">C</span><span class="logo-ch">H</span><span class="logo-ch">A</span><span class="logo-ch">N</span><span class="logo-ch">G</span><span class="logo-ch">B</span><span class="logo-ch">A</span><span class="logo-ch">L</span><span class="logo-ch">L</span><span class="logo-ch">!</span>
+        </div>
+        <span class="title-best" id="title-best">NEW RUN</span>
+        <button type="button" class="cta-btn" id="play-btn">PLAY!</button>
+        <p class="keys-line">Tap Left / Right to flip · PC: A / D &amp; Space</p>
       </div>
-      <button type="button" class="cta-btn" id="play-btn">PLAY!</button>
     </div>
   </div>
 
   <!-- Level-Up 3-Card Roguelike Draft -->
   <div class="overlay" id="draft-overlay" hidden>
-    <div class="panel">
-      <div class="draft-title" id="draft-title">LEVEL 1 CLEAR!</div>
-      <p class="subtitle">Pick 1 upgrade or custom ball</p>
-      <div class="draft-cards" id="draft-cards"></div>
+    <div class="title-wrap">
+      <div class="burst-badge">
+        <div class="draft-title" id="draft-title">LEVEL 1 CLEAR!</div>
+        <div class="draft-cards" id="draft-cards"></div>
+      </div>
     </div>
   </div>
 
   <!-- Game Over -->
   <div class="overlay" id="over-overlay" hidden>
-    <div class="panel">
-      <div class="draft-title">GAME OVER</div>
-      <div class="over-score" id="over-score">0</div>
-      <p class="subtitle" id="over-best">BEST 0</p>
-      <button type="button" class="cta-btn" id="retry-btn">PLAY AGAIN</button>
+    <div class="title-wrap">
+      <div class="burst-badge">
+        <div class="draft-title">GAME OVER</div>
+        <div class="over-score" id="over-score">0</div>
+        <span class="title-best" id="over-best">BEST 0</span>
+        <button type="button" class="cta-btn" id="retry-btn">PLAY AGAIN</button>
+      </div>
     </div>
   </div>
 
   <script type="module">
     import { ChangballGame } from './js/game.js';
-    new ChangballGame({
+    window.__changball = new ChangballGame({
       stage: document.getElementById('stage'),
       glCanvas: document.getElementById('gl-canvas'),
       fxCanvas: document.getElementById('fx-canvas'),
@@ -433,6 +496,7 @@
       launchBtn: document.getElementById('launch-btn'),
       muteBtn: document.getElementById('mute-btn'),
       titleOverlay: document.getElementById('title-overlay'),
+      titleBest: document.getElementById('title-best'),
       playBtn: document.getElementById('play-btn'),
       draftOverlay: document.getElementById('draft-overlay'),
       draftTitle: document.getElementById('draft-title'),
